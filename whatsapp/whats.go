@@ -67,7 +67,7 @@ func getMessageFields(v *events.Message) (text string, fm *forwardableMessage) {
 		text = v.Message.GetExtendedTextMessage().GetText()
 	}
 
-	if img := v.Message.GetImageMessage(); img != nil {
+	if img := getImageMessage(v.Message); img != nil {
 		fm = &forwardableMessage{
 			imageURL:           img.GetURL(),
 			imageDirectPath:    img.GetDirectPath(),
@@ -87,6 +87,19 @@ func getMessageFields(v *events.Message) (text string, fm *forwardableMessage) {
 	}
 
 	return text, fm
+}
+
+func getImageMessage(message *waE2E.Message) *waE2E.ImageMessage {
+	if message == nil {
+		return nil
+	}
+	if img := message.GetImageMessage(); img != nil {
+		return img
+	}
+	if child := message.GetAssociatedChildMessage(); child != nil {
+		return getImageMessage(child.GetMessage())
+	}
+	return nil
 }
 
 func (fm *forwardableMessage) buildMessage() *waE2E.Message {
@@ -207,7 +220,7 @@ func NewWhatsAppClient() *WhatsAppClient {
 	if buf < 100 {
 		buf = 100
 	}
-	
+
 	whatsmeow.KeepAliveIntervalMin = 8 * time.Second
 	whatsmeow.KeepAliveIntervalMax = 12 * time.Second
 
