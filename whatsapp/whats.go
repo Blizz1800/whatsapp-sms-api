@@ -391,15 +391,17 @@ func (w *WhatsAppClient) EventHandler(evt interface{}) {
 		// Store in received message list
 		chatJID := v.Info.Chat.ToNonAD().String()
 		if v.Info.IsFromMe {
-			now := time.Now()
-			key := sender + "|" + chatJID + "|" + text
-			w.mu.Lock()
-			if last, ok := w.recentSelf[key]; ok && now.Sub(last) < selfDedupWindow {
+			if v.Info.ID != "" {
+				now := time.Now()
+				key := sender + "|" + chatJID + "|" + string(v.Info.ID)
+				w.mu.Lock()
+				if last, ok := w.recentSelf[key]; ok && now.Sub(last) < selfDedupWindow {
+					w.mu.Unlock()
+					return
+				}
+				w.recentSelf[key] = now
 				w.mu.Unlock()
-				return
 			}
-			w.recentSelf[key] = now
-			w.mu.Unlock()
 		}
 		rm := ReceivedMessage{
 			ID:                  v.Info.ID,

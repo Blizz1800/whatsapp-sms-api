@@ -2,8 +2,10 @@ package whatsapp
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
@@ -240,6 +242,46 @@ func TestEventHandlerStoresEachAlbumChildImageSeparately(t *testing.T) {
 		}
 		if fm := client.forwardableMessages[want.id]; fm == nil || fm.imageURL != want.url {
 			t.Errorf("forwardable message %q has image URL %v, want %q", want.id, fm, want.url)
+		}
+	}
+}
+
+func TestEventHandlerKeepsDistinctSelfSentAlbumPhotosWithoutCaptions(t *testing.T) {
+	sender := types.NewJID("233324282937506", types.HiddenUserServer)
+	client := &WhatsAppClient{
+		updatesBufferSize:   20,
+		forwardableMessages: make(map[string]*forwardableMessage),
+		recentSelf:          make(map[string]time.Time),
+	}
+
+	for i := 1; i <= 10; i++ {
+		client.EventHandler(&events.Message{
+			Info: types.MessageInfo{
+				ID: fmt.Sprintf("album-photo-%d", i),
+				MessageSource: types.MessageSource{
+					Sender:   sender,
+					Chat:     sender,
+					IsFromMe: true,
+				},
+			},
+			Message: &waE2E.Message{
+				ImageMessage: &waE2E.ImageMessage{
+					URL: proto.String(fmt.Sprintf("https://example.com/%d.jpg", i)),
+				},
+			},
+		})
+	}
+
+	received := client.GetReceivedMessages()
+	if len(received) != 10 {
+		t.Fatalf("received %d self-sent album photos, want 10 distinct images", len(received))
+	}
+	for i, msg := range received {
+		if msg.ID != fmt.Sprintf("album-photo-%d", i+1) {
+			t.Errorf("received[%d].ID = %q, want album-photo-%d", i, msg.ID, i+1)
+		}
+		if msg.MultimediaType != MultimediaImage {
+			t.Errorf("received[%d].MultimediaType = %q, want image", i, msg.MultimediaType)
 		}
 	}
 }
