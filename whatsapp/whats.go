@@ -34,15 +34,17 @@ const (
 )
 
 type ReceivedMessage struct {
-	UpdateID           int64            `json:"update_id,omitempty"`
-	ID                 string           `json:"id"`
-	From               string           `json:"from"`
-	FromPN             string           `json:"from_pn,omitempty"`
-	Chat               string           `json:"chat,omitempty"`
-	Text               string           `json:"text"`
-	IsFromMe           bool             `json:"is_from_me"`
-	MultimediaType     MultimediaType   `json:"multimedia_type,omitempty"`
-	MultimediaCaption  string           `json:"multimedia_caption,omitempty"`
+	UpdateID            int64          `json:"update_id,omitempty"`
+	ID                  string         `json:"id"`
+	From                string         `json:"from"`
+	FromPN              string         `json:"from_pn,omitempty"`
+	Chat                string         `json:"chat,omitempty"`
+	Text                string         `json:"text"`
+	IsFromMe            bool           `json:"is_from_me"`
+	MultimediaType      MultimediaType `json:"multimedia_type,omitempty"`
+	MultimediaCaption   string         `json:"multimedia_caption,omitempty"`
+	AlbumID             string         `json:"album_id,omitempty"`
+	AlbumExpectedImages uint32         `json:"album_expected_images,omitempty"`
 }
 
 type forwardableMessage struct {
@@ -100,6 +102,33 @@ func getImageMessage(message *waE2E.Message) *waE2E.ImageMessage {
 		return getImageMessage(child.GetMessage())
 	}
 	return nil
+}
+
+func getAlbumMetadata(v *events.Message) (albumID string, expectedImages uint32) {
+	if v == nil || v.Message == nil {
+		return "", 0
+	}
+	if album := v.Message.GetAlbumMessage(); album != nil {
+		return v.Info.ID, album.GetExpectedImageCount()
+	}
+	if albumID := associatedAlbumID(v.Message); albumID != "" {
+		return albumID, 0
+	}
+	if child := v.Message.GetAssociatedChildMessage(); child != nil {
+		return associatedAlbumID(child.GetMessage()), 0
+	}
+	return "", 0
+}
+
+func associatedAlbumID(message *waE2E.Message) string {
+	if message == nil {
+		return ""
+	}
+	association := message.GetMessageContextInfo().GetMessageAssociation()
+	if association == nil || association.GetAssociationType() != waE2E.MessageAssociation_MEDIA_ALBUM {
+		return ""
+	}
+	return association.GetParentMessageKey().GetID()
 }
 
 func (fm *forwardableMessage) buildMessage() *waE2E.Message {
@@ -352,6 +381,7 @@ func (w *WhatsAppClient) EventHandler(evt interface{}) {
 
 		sender, senderPN := w.getSenderPN(v)
 		text, fm := getMessageFields(v)
+		albumID, albumExpectedImages := getAlbumMetadata(v)
 
 		multimediaType := MultimediaNone
 		if fm != nil && fm.imageURL != "" {
@@ -372,13 +402,15 @@ func (w *WhatsAppClient) EventHandler(evt interface{}) {
 			w.mu.Unlock()
 		}
 		rm := ReceivedMessage{
-			ID:             v.Info.ID,
-			From:           sender,
-			FromPN:         senderPN,
-			Chat:           chatJID,
-			Text:           text,
-			IsFromMe:       v.Info.IsFromMe,
-			MultimediaType: multimediaType,
+			ID:                  v.Info.ID,
+			From:                sender,
+			FromPN:              senderPN,
+			Chat:                chatJID,
+			Text:                text,
+			IsFromMe:            v.Info.IsFromMe,
+			MultimediaType:      multimediaType,
+			AlbumID:             albumID,
+			AlbumExpectedImages: albumExpectedImages,
 		}
 		if fm != nil {
 			rm.MultimediaCaption = fm.imageCaption
@@ -680,4 +712,3 @@ func (w *WhatsAppClient) Disconnect() {
 	// Disconnect the client when done
 	w.Client.Disconnect()
 }
-

@@ -1,8 +1,11 @@
 package whatsapp
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
+	"go.mau.fi/whatsmeow/proto/waCommon"
 	"go.mau.fi/whatsmeow/proto/waE2E"
 	"go.mau.fi/whatsmeow/types"
 	"go.mau.fi/whatsmeow/types/events"
@@ -35,6 +38,146 @@ func TestGetMessageFieldsExtractsAlbumChildImage(t *testing.T) {
 	}
 	if fm.imageCaption != "album caption" {
 		t.Fatalf("image caption = %q, want album caption", fm.imageCaption)
+	}
+}
+
+func TestEventHandlerIncludesAlbumMetadata(t *testing.T) {
+	sender := types.NewJID("233324282937506", types.HiddenUserServer)
+	client := &WhatsAppClient{
+		updatesBufferSize:   10,
+		forwardableMessages: make(map[string]*forwardableMessage),
+	}
+
+	client.EventHandler(&events.Message{
+		Info: types.MessageInfo{
+			ID: "album-root",
+			MessageSource: types.MessageSource{
+				Sender: sender,
+				Chat:   sender,
+			},
+		},
+		Message: &waE2E.Message{
+			AlbumMessage: &waE2E.AlbumMessage{
+				ExpectedImageCount: proto.Uint32(3),
+			},
+		},
+	})
+
+	received := client.GetReceivedMessages()
+	if len(received) != 1 {
+		t.Fatalf("received %d album markers, want 1", len(received))
+	}
+	if received[0].AlbumID != "album-root" {
+		t.Errorf("AlbumID = %q, want album-root", received[0].AlbumID)
+	}
+	if received[0].AlbumExpectedImages != 3 {
+		t.Errorf("AlbumExpectedImages = %d, want 3", received[0].AlbumExpectedImages)
+	}
+
+	payload, err := json.Marshal(received[0])
+	if err != nil {
+		t.Fatalf("marshal inbox message: %v", err)
+	}
+	if !strings.Contains(string(payload), `"album_id":"album-root"`) {
+		t.Errorf("inbox JSON %s does not contain album_id", payload)
+	}
+	if !strings.Contains(string(payload), `"album_expected_images":3`) {
+		t.Errorf("inbox JSON %s does not contain album_expected_images", payload)
+	}
+}
+
+func TestEventHandlerAssociatesAlbumChildImage(t *testing.T) {
+	sender := types.NewJID("233324282937506", types.HiddenUserServer)
+	for _, associationOnChild := range []bool{false, true} {
+		client := &WhatsAppClient{
+			updatesBufferSize:   10,
+			forwardableMessages: make(map[string]*forwardableMessage),
+		}
+		child := &waE2E.Message{
+			ImageMessage: &waE2E.ImageMessage{
+				URL: proto.String("https://example.com/album-photo.jpg"),
+			},
+		}
+		association := &waE2E.MessageContextInfo{
+			MessageAssociation: &waE2E.MessageAssociation{
+				AssociationType: waE2E.MessageAssociation_MEDIA_ALBUM.Enum(),
+				ParentMessageKey: &waCommon.MessageKey{
+					ID: proto.String("album-root"),
+				},
+			},
+		}
+		eventMessage := &waE2E.Message{
+			AssociatedChildMessage: &waE2E.FutureProofMessage{Message: child},
+		}
+		if associationOnChild {
+			child.MessageContextInfo = association
+		} else {
+			eventMessage.MessageContextInfo = association
+		}
+
+		client.EventHandler(&events.Message{
+			Info: types.MessageInfo{
+				ID: "album-photo-1",
+				MessageSource: types.MessageSource{
+					Sender: sender,
+					Chat:   sender,
+				},
+			},
+			Message: eventMessage,
+		})
+
+		received := client.GetReceivedMessages()
+		if len(received) != 1 {
+			t.Fatalf("associationOnChild=%t: received %d messages, want 1", associationOnChild, len(received))
+		}
+		if received[0].ID != "album-photo-1" || received[0].AlbumID != "album-root" {
+			t.Errorf("associationOnChild=%t: received ID/AlbumID = %q/%q, want album-photo-1/album-root",
+				associationOnChild, received[0].ID, received[0].AlbumID)
+		}
+		if received[0].MultimediaType != MultimediaImage {
+			t.Errorf("associationOnChild=%t: MultimediaType = %q, want image",
+				associationOnChild, received[0].MultimediaType)
+		}
+	}
+}
+
+func TestEventHandlerIgnoresNonAlbumAssociation(t *testing.T) {
+	sender := types.NewJID("233324282937506", types.HiddenUserServer)
+	client := &WhatsAppClient{
+		updatesBufferSize:   10,
+		forwardableMessages: make(map[string]*forwardableMessage),
+	}
+
+	client.EventHandler(&events.Message{
+		Info: types.MessageInfo{
+			ID: "unrelated-child",
+			MessageSource: types.MessageSource{
+				Sender: sender,
+				Chat:   sender,
+			},
+		},
+		Message: &waE2E.Message{
+			MessageContextInfo: &waE2E.MessageContextInfo{
+				MessageAssociation: &waE2E.MessageAssociation{
+					AssociationType: waE2E.MessageAssociation_BOT_PLUGIN.Enum(),
+					ParentMessageKey: &waCommon.MessageKey{
+						ID: proto.String("not-an-album"),
+					},
+				},
+			},
+			ImageMessage: &waE2E.ImageMessage{
+				URL: proto.String("https://example.com/unrelated.jpg"),
+			},
+		},
+	})
+
+	received := client.GetReceivedMessages()
+	if len(received) != 1 {
+		t.Fatalf("received %d associated messages, want 1", len(received))
+	}
+	if received[0].AlbumID != "" || received[0].AlbumExpectedImages != 0 {
+		t.Errorf("non-album association yielded album metadata %q/%d, want empty/0",
+			received[0].AlbumID, received[0].AlbumExpectedImages)
 	}
 }
 
