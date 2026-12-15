@@ -21,6 +21,7 @@ import (
 	"go.mau.fi/whatsmeow/types/events"
 	waLog "go.mau.fi/whatsmeow/util/log"
 	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
 type MultimediaType string
@@ -102,6 +103,19 @@ func getImageMessage(message *waE2E.Message) *waE2E.ImageMessage {
 		return getImageMessage(child.GetMessage())
 	}
 	return nil
+}
+
+func populatedMessageFields(message *waE2E.Message) []string {
+	if message == nil {
+		return nil
+	}
+	var fields []string
+	message.ProtoReflect().Range(func(field protoreflect.FieldDescriptor, _ protoreflect.Value) bool {
+		fields = append(fields, string(field.Name()))
+		return true
+	})
+	sort.Strings(fields)
+	return fields
 }
 
 func getAlbumMetadata(v *events.Message) (albumID string, expectedImages uint32) {
@@ -386,6 +400,17 @@ func (w *WhatsAppClient) EventHandler(evt interface{}) {
 		sender, senderPN := w.getSenderPN(v)
 		text, fm := getMessageFields(v)
 		albumID, albumExpectedImages := getAlbumMetadata(v)
+		if text == "" && fm == nil {
+			var child *waE2E.Message
+			if v.Message != nil && v.Message.GetAssociatedChildMessage() != nil {
+				child = v.Message.GetAssociatedChildMessage().GetMessage()
+			}
+			fmt.Printf("⚠️ Mensaje sin texto ni imagen reconocida de %s (type=%q media=%q fields=%v raw_fields=%v child_fields=%v)\n",
+				sender, v.Info.Type, v.Info.MediaType,
+				populatedMessageFields(v.Message),
+				populatedMessageFields(v.RawMessage),
+				populatedMessageFields(child))
+		}
 
 		multimediaType := MultimediaNone
 		if fm != nil {

@@ -43,6 +43,18 @@ func TestGetMessageFieldsExtractsAlbumChildImage(t *testing.T) {
 	}
 }
 
+func TestPopulatedMessageFieldsListsPresentFields(t *testing.T) {
+	got := populatedMessageFields(&waE2E.Message{
+		AlbumMessage: &waE2E.AlbumMessage{},
+	})
+	if strings.Join(got, ",") != "albumMessage" {
+		t.Fatalf("populated fields = %v, want [albumMessage]", got)
+	}
+	if got := populatedMessageFields(nil); len(got) != 0 {
+		t.Fatalf("fields for nil message = %v, want none", got)
+	}
+}
+
 func TestEventHandlerRecognizesImageWithDirectPathOnly(t *testing.T) {
 	sender := types.NewJID("233324282937506", types.HiddenUserServer)
 	client := &WhatsAppClient{
