@@ -139,7 +139,7 @@ func (fm *forwardableMessage) buildMessage() *waE2E.Message {
 		msgText = fm.text + "\n" + fm.imageCaption
 	}
 
-	if fm.imageURL != "" {
+	if fm.hasImage() {
 		return &waE2E.Message{
 			ImageMessage: &waE2E.ImageMessage{
 				URL:           &fm.imageURL,
@@ -175,7 +175,7 @@ func (fm *forwardableMessage) buildNewsletterMessage() *waE2E.Message {
 		msgText = fm.text + "\n" + fm.imageCaption
 	}
 
-	if fm.imageURL != "" {
+	if fm.hasImage() {
 		return &waE2E.Message{
 			ImageMessage: &waE2E.ImageMessage{
 				URL:           &fm.imageURL,
@@ -197,6 +197,10 @@ func (fm *forwardableMessage) buildNewsletterMessage() *waE2E.Message {
 		}
 	}
 	return nil
+}
+
+func (fm *forwardableMessage) hasImage() bool {
+	return fm != nil && (fm.imageURL != "" || fm.imageDirectPath != "")
 }
 
 func (w *WhatsAppClient) getSenderPN(v *events.Message) (string, string) {
@@ -384,7 +388,7 @@ func (w *WhatsAppClient) EventHandler(evt interface{}) {
 		albumID, albumExpectedImages := getAlbumMetadata(v)
 
 		multimediaType := MultimediaNone
-		if fm != nil && fm.imageURL != "" {
+		if fm != nil {
 			multimediaType = MultimediaImage
 		}
 
@@ -479,7 +483,7 @@ func (w *WhatsAppClient) ForwardReceivedMessage(id string, recipients []string, 
 	}
 
 	// Apply caption override for image messages if provided
-	if ok && captionOverride != nil && fm.imageURL != "" {
+	if ok && captionOverride != nil && fm.hasImage() {
 		clone := *fm
 		clone.imageCaption = *captionOverride
 		fm = &clone

@@ -19,7 +19,7 @@ func (w *WhatsAppClient) GetMessageContent(id string) *models.MessageContent {
 	}
 
 	mc := &models.MessageContent{ID: id}
-	if fm.imageURL != "" {
+	if fm.hasImage() {
 		mc.Type = "image"
 		mc.Caption = fm.imageCaption
 	} else {

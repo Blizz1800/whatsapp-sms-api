@@ -142,7 +142,7 @@ func (w *WhatsAppClient) buildForwardJobMessage(job *Job, jid types.JID) (*waE2E
 		return nil, types.JID{}, fmt.Errorf("%w: source message not found", ErrPermanent)
 	}
 
-	if fm.imageURL != "" && job.Payload.CaptionOverride != nil {
+	if fm.hasImage() && job.Payload.CaptionOverride != nil {
 		if fm.text == fm.imageCaption {
 			fm.text = ""
 		}

@@ -43,6 +43,62 @@ func TestGetMessageFieldsExtractsAlbumChildImage(t *testing.T) {
 	}
 }
 
+func TestEventHandlerRecognizesImageWithDirectPathOnly(t *testing.T) {
+	sender := types.NewJID("233324282937506", types.HiddenUserServer)
+	client := &WhatsAppClient{
+		updatesBufferSize:   10,
+		forwardableMessages: make(map[string]*forwardableMessage),
+	}
+	client.EventHandler(&events.Message{
+		Info: types.MessageInfo{
+			ID: "direct-path-image",
+			MessageSource: types.MessageSource{
+				Sender: sender,
+				Chat:   sender,
+			},
+		},
+		Message: &waE2E.Message{
+			ImageMessage: &waE2E.ImageMessage{
+				DirectPath: proto.String("/media/image"),
+				MediaKey:   []byte("media-key"),
+			},
+		},
+	})
+
+	received := client.GetReceivedMessages()
+	if len(received) != 1 {
+		t.Fatalf("received %d messages, want one image", len(received))
+	}
+	if received[0].MultimediaType != MultimediaImage {
+		t.Fatalf("MultimediaType = %q, want image", received[0].MultimediaType)
+	}
+	content := client.GetMessageContent("direct-path-image")
+	if content == nil || content.Type != "image" {
+		t.Fatalf("message content = %+v, want image", content)
+	}
+}
+
+func TestForwardableMessageBuildsImageWithDirectPathOnly(t *testing.T) {
+	fm := &forwardableMessage{
+		imageDirectPath: "/media/image",
+		imageMediaKey:   []byte("media-key"),
+	}
+
+	for name, message := range map[string]*waE2E.Message{
+		"chat":       fm.buildMessage(),
+		"newsletter": fm.buildNewsletterMessage(),
+	} {
+		if message == nil || message.GetImageMessage() == nil {
+			t.Errorf("%s message = %v, want image message", name, message)
+			continue
+		}
+		if message.GetImageMessage().GetDirectPath() != "/media/image" {
+			t.Errorf("%s direct path = %q, want /media/image",
+				name, message.GetImageMessage().GetDirectPath())
+		}
+	}
+}
+
 func TestEventHandlerIncludesAlbumMetadata(t *testing.T) {
 	sender := types.NewJID("233324282937506", types.HiddenUserServer)
 	client := &WhatsAppClient{
